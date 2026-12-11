@@ -1,0 +1,651 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>照片主色調分析</title>
+<style>
+  :root{
+    color-scheme: light dark;
+    --bg:#e9eae7;
+    --bg-tint:#e9eae7;
+    --surface:#ffffff;
+    --ink:#191b1a;
+    --muted:#5f6663;
+    --line:#d4d7d2;
+    --accent:#191b1a;
+    --accent-ink:#ffffff;
+    --drop-bg:#f4f5f2;
+    --drop-line:#b9beb8;
+    --photo-bg:#dedfdb;
+    --card:#fbfbfa;
+    --card-ink:#191b1a;
+    --card-muted:#666c69;
+    --shadow:0 18px 50px rgba(25,27,26,.14), 0 2px 10px rgba(25,27,26,.08);
+    --focus:#2563eb;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#131514;
+      --bg-tint:#131514;
+      --surface:#1e211f;
+      --ink:#f0f1ee;
+      --muted:#a7ada9;
+      --line:#333834;
+      --accent:#f0f1ee;
+      --accent-ink:#171918;
+      --drop-bg:#1b1e1c;
+      --drop-line:#454b47;
+      --photo-bg:#262926;
+      --shadow:0 18px 50px rgba(0,0,0,.45), 0 2px 10px rgba(0,0,0,.35);
+      --focus:#7db4ff;
+    }
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0;
+    background:var(--bg-tint);
+    color:var(--ink);
+    font-family:"PingFang TC","PingFang SC","Microsoft JhengHei","Noto Sans TC",system-ui,-apple-system,"Segoe UI",sans-serif;
+    line-height:1.55;
+    transition:background-color .6s ease;
+    padding-bottom:max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px));
+  }
+  @media (prefers-reduced-motion: reduce){
+    body{transition:none}
+    *{animation:none !important; transition:none !important}
+  }
+  button{font:inherit; cursor:pointer; min-height:44px}
+  button:focus-visible, .dropzone:focus-visible{outline:3px solid var(--focus); outline-offset:3px}
+  .wrap{max-width:920px; margin:0 auto; padding:28px 20px 56px}
+  header.intro{margin:6px 0 22px}
+  h1{font-size:clamp(26px,5vw,38px); line-height:1.2; margin:0 0 8px; font-weight:750; letter-spacing:.01em}
+  .intro p{margin:0; color:var(--muted); font-size:16px; max-width:36em}
+  .intro p strong{color:var(--ink); font-weight:650}
+
+  /* ---------- dropzone / empty state ---------- */
+  .dropzone{
+    border:2px dashed var(--drop-line);
+    background:var(--drop-bg);
+    border-radius:20px;
+    padding:52px 24px 44px;
+    text-align:center;
+    transition:border-color .15s ease, background-color .15s ease;
+  }
+  .dropzone.dragging{border-color:var(--ink); background:var(--surface)}
+  .dropzone .icon{
+    width:64px;height:64px;margin:0 auto 18px;border-radius:50%;
+    background:var(--surface); border:1px solid var(--line);
+    display:flex;align-items:center;justify-content:center;color:var(--ink);
+  }
+  .dropzone .icon svg{width:28px;height:28px}
+  .swatch-hint{display:flex;gap:6px;justify-content:center;margin:0 auto 20px}
+  .swatch-hint span{width:34px;height:10px;border-radius:5px;display:block}
+  .dropzone h2{font-size:20px;margin:0 0 6px;font-weight:700}
+  .dropzone .hint{color:var(--muted);margin:0 0 22px;font-size:15px}
+  .btn{
+    display:inline-flex;align-items:center;justify-content:center;gap:8px;
+    border-radius:999px;border:1px solid transparent;
+    padding:11px 24px;font-size:16px;font-weight:650;text-decoration:none;
+  }
+  .btn-primary{background:var(--accent);color:var(--accent-ink)}
+  .btn-primary:hover{opacity:.88}
+  .btn-primary:disabled{opacity:.45;cursor:default}
+  .btn-ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+  .btn-ghost:hover{border-color:var(--ink)}
+  .btn svg{width:18px;height:18px;flex:none}
+  .privacy{
+    display:flex;gap:8px;align-items:flex-start;justify-content:center;
+    max-width:34em;margin:24px auto 0;color:var(--muted);font-size:14px;text-align:left;
+  }
+  .privacy svg{width:16px;height:16px;flex:none;margin-top:3px}
+
+  /* ---------- result card ----------
+     --card-w is set from the photo's displayed width (see syncCardWidth),
+     so the palette below is exactly as wide as the photo above it. */
+  #result{--card-w:100%}
+  .card{
+    width:var(--card-w);max-width:100%;margin:0 auto;
+    background:var(--card);border-radius:20px;overflow:hidden;box-shadow:var(--shadow);
+    color:var(--card-ink);
+    container-type:inline-size;
+  }
+  .photo-frame{background:var(--photo-bg)}
+  .photo-frame img{display:block;width:100%;height:auto}
+  .palette{padding:20px 22px 22px;padding:20px clamp(12px,3.5cqw,22px) 22px}
+  .swatches{display:grid;gap:8px;gap:clamp(4px,1.5cqw,8px)}
+  .swatch{
+    appearance:none;background:none;border:0;border-radius:12px;
+    padding:8px 10px;padding:8px clamp(2px,1.6cqw,10px);
+    text-align:left;color:var(--card-ink);min-height:44px;
+  }
+  .swatch:hover{background:rgba(25,27,26,.05)}
+  .swatch .chip{
+    display:block;width:30px;height:30px;
+    width:clamp(18px,6.5cqw,30px);height:clamp(18px,6.5cqw,30px);
+    border-radius:9px;margin-bottom:9px;
+    box-shadow:inset 0 0 0 1px rgba(25,27,26,.14);
+  }
+  .swatch .hex{
+    display:block;font-family:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;
+    font-size:16px;font-size:clamp(9.5px,3.9cqw,16px);
+    font-weight:700;letter-spacing:.02em;line-height:1.3;
+  }
+  .swatch .pct{
+    display:block;color:var(--card-muted);
+    font-size:14px;font-size:clamp(10px,3.4cqw,14px);
+    line-height:1.4;font-variant-numeric:tabular-nums;
+  }
+  .palette-note{
+    margin:14px 2px 0;color:var(--card-muted);
+    font-size:13px;font-size:clamp(11px,3cqw,13px);
+  }
+  /* Very tall, narrow photos: two columns so the hex codes never squeeze out. */
+  @container (max-width:250px){
+    .swatches{grid-template-columns:repeat(2,1fr) !important}
+  }
+
+  .controls{
+    display:flex;flex-wrap:wrap;gap:12px;align-items:center;
+    width:var(--card-w);max-width:100%;margin:20px auto 0;
+  }
+  .controls .spacer{flex:1}
+  .download-note{
+    color:var(--muted);font-size:14px;
+    width:var(--card-w);max-width:100%;margin:12px auto 0;padding:0 2px;
+  }
+
+  .status{
+    margin-top:16px;padding:12px 16px;border-radius:12px;font-size:15px;
+    background:var(--surface);border:1px solid var(--line);display:none;
+  }
+  .status.show{display:block}
+  .status.error{border-color:#c0392b;color:#c0392b}
+  @media (prefers-color-scheme: dark){ .status.error{color:#ff9d8f;border-color:#8a4438} }
+  .spinner{
+    display:inline-block;width:16px;height:16px;border-radius:50%;vertical-align:-3px;margin-right:8px;
+    border:2px solid var(--line);border-top-color:var(--ink);animation:spin .7s linear infinite;
+  }
+  @keyframes spin{to{transform:rotate(360deg)}}
+
+  .toast{
+    position:fixed;left:50%;bottom:calc(24px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));
+    transform:translate(-50%,16px);opacity:0;pointer-events:none;
+    background:var(--ink);color:var(--bg);padding:10px 20px;border-radius:999px;
+    font-size:15px;font-weight:600;transition:opacity .2s ease,transform .2s ease;z-index:20;
+    font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  }
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+  [hidden]{display:none !important}
+
+  @media (max-width:560px){
+    .wrap{padding:20px 14px 48px}
+    .dropzone{padding:40px 18px 34px}
+    /* palette sizing scales with the card width via cqw units above */
+    .controls .btn{flex:1 1 auto}
+    .controls .spacer{display:none}
+  }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <header class="intro">
+    <h1>找出照片裡的四個主色調</h1>
+    <p>上傳一張照片，立刻算出用得最多的 <strong>4 個顏色</strong>與各自的占比，色碼就排在照片下方，整張色卡可以原畫質下載。</p>
+  </header>
+
+  <!-- empty state -->
+  <section id="dropzone" class="dropzone" aria-label="上傳照片來分析主色調">
+    <div class="icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="5" width="18" height="14" rx="2"/>
+        <circle cx="8.5" cy="10" r="1.6"/>
+        <path d="M21 15.5 16 10.5 5 19"/>
+      </svg>
+    </div>
+    <div class="swatch-hint" aria-hidden="true">
+      <span style="background:#33546d"></span><span style="background:#7d9b76"></span><span style="background:#d9b380"></span><span style="background:#b5542d"></span>
+    </div>
+    <h2>把照片放進來</h2>
+    <p class="hint">拖放照片到這裡、直接貼上（Ctrl / ⌘ + V），或點下面按鈕選擇。</p>
+    <button type="button" class="btn btn-primary" id="pickBtn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 16V4"/><path d="m6 10 6-6 6 6"/><path d="M4 20h16"/>
+      </svg>
+      選擇照片
+    </button>
+    <p class="privacy">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+      </svg>
+      <span>照片只在你這台裝置的瀏覽器裡分析：不會上傳到任何伺服器，不讀取 EXIF、拍攝地點等照片資料，也不會被儲存。關掉頁面就什麼都不留。</span>
+    </p>
+  </section>
+
+  <!-- result -->
+  <section id="result" hidden aria-label="分析結果">
+    <div class="card">
+      <div class="photo-frame"><img id="photo" alt="你上傳的照片" /></div>
+      <div class="palette">
+        <div class="swatches" id="swatches"></div>
+        <p class="palette-note" id="paletteNote">占比是每個色調所涵蓋的像素比例，四色合計 100%。點任一色碼可以複製。</p>
+      </div>
+    </div>
+    <div class="controls">
+      <button type="button" class="btn btn-ghost" id="againBtn">換一張照片</button>
+      <span class="spacer"></span>
+      <button type="button" class="btn btn-primary" id="downloadBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 4v12"/><path d="m6 10 6 6 6-6"/><path d="M4 20h16"/>
+        </svg>
+        下載色卡 PNG
+      </button>
+    </div>
+    <p class="download-note">以原圖的解析度匯出，PNG 無損格式，照片畫質不打折；檔案會比 JPG 大一些。</p>
+  </section>
+
+  <p class="status" id="status" role="status" aria-live="polite"></p>
+  <input type="file" id="fileInput" accept="image/*" hidden />
+</main>
+<div class="toast" id="toast" aria-hidden="true"></div>
+
+<script>
+(function(){
+  "use strict";
+
+  var dropzone = document.getElementById("dropzone");
+  var result = document.getElementById("result");
+  var photo = document.getElementById("photo");
+  var swatchesEl = document.getElementById("swatches");
+  var paletteNote = document.getElementById("paletteNote");
+  var statusEl = document.getElementById("status");
+  var fileInput = document.getElementById("fileInput");
+  var downloadBtn = document.getElementById("downloadBtn");
+  var toast = document.getElementById("toast");
+
+  var currentImg = null;      // decoded <img> at native resolution, kept for export
+  var currentUrl = null;      // object URL of the current photo
+  var currentPalette = null;  // [{r,g,b,hex,pct}]
+  var busy = false;
+  var toastTimer = null;
+
+  /* ---------------- status / toast ---------------- */
+  function setStatus(html, isError){
+    if(!html){ statusEl.className = "status"; statusEl.innerHTML = ""; return; }
+    statusEl.className = "status show" + (isError ? " error" : "");
+    statusEl.innerHTML = html;
+  }
+  function showToast(text){
+    toast.textContent = text;
+    toast.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ toast.classList.remove("show"); }, 1800);
+  }
+
+  /* ---------------- color helpers ---------------- */
+  function toHex(r,g,b){
+    function h(v){ v = Math.max(0, Math.min(255, Math.round(v))); return (v<16?"0":"") + v.toString(16); }
+    return ("#" + h(r) + h(g) + h(b)).toUpperCase();
+  }
+  // sRGB -> CIE Lab (D65), for perceptually even clustering
+  function rgbToLab(r,g,b){
+    function lin(v){ v/=255; return v<=0.04045 ? v/12.92 : Math.pow((v+0.055)/1.055, 2.4); }
+    var R=lin(r), G=lin(g), B=lin(b);
+    var x=(R*0.4124+G*0.3576+B*0.1805)/0.95047;
+    var y=(R*0.2126+G*0.7152+B*0.0722)/1.0;
+    var z=(R*0.0193+G*0.1192+B*0.9505)/1.08883;
+    function f(t){ return t>0.008856 ? Math.cbrt(t) : (7.787*t + 16/116); }
+    var fx=f(x), fy=f(y), fz=f(z);
+    return [116*fy-16, 500*(fx-fy), 200*(fy-fz)];
+  }
+
+  /* ---------------- dominant-color analysis ----------------
+     Samples pixels from the decoded image only (no file metadata is
+     ever touched), then partitions them into 4 clusters with k-means
+     in Lab space. Each cluster's share of sampled pixels is its %. */
+  function analyze(img){
+    var W = img.naturalWidth, H = img.naturalHeight;
+    // Draw at a capped size for analysis; proportions are unaffected
+    // at this resolution. Export later uses the untouched original.
+    var maxPixels = 1400000;
+    var scale = Math.min(1, Math.sqrt(maxPixels / (W*H)));
+    var w = Math.max(1, Math.round(W*scale)), h = Math.max(1, Math.round(H*scale));
+    var canvas = document.createElement("canvas");
+    canvas.width = w; canvas.height = h;
+    var ctx = canvas.getContext("2d", { willReadFrequently:true });
+    ctx.fillStyle = "#ffffff";           // transparent pixels read as white, as in the export
+    ctx.fillRect(0,0,w,h);
+    ctx.drawImage(img, 0, 0, w, h);
+    var data = ctx.getImageData(0,0,w,h).data;
+
+    // Stride-sample down to ~120k pixels for clustering.
+    var total = w*h;
+    var stride = Math.max(1, Math.floor(total / 120000));
+    var n = Math.floor(total / stride);
+    var sr = new Float32Array(n), sg = new Float32Array(n), sb = new Float32Array(n);
+    var L = new Float32Array(n), A = new Float32Array(n), Bv = new Float32Array(n);
+    var idx = 0;
+    for(var p=0; p<total && idx<n; p+=stride){
+      var o = p*4;
+      var r=data[o], g=data[o+1], b=data[o+2];
+      sr[idx]=r; sg[idx]=g; sb[idx]=b;
+      var lab = rgbToLab(r,g,b);
+      L[idx]=lab[0]; A[idx]=lab[1]; Bv[idx]=lab[2];
+      idx++;
+    }
+    n = idx;
+
+    // Histogram over 4-bit-per-channel buckets to seed the clusters:
+    // start from the most common bucket, then repeatedly pick the
+    // bucket that is common AND far from those already chosen, so a
+    // tiny bright detail can't steal a slot from a real main tone.
+    var buckets = new Map();
+    for(var i=0;i<n;i++){
+      var key = ((sr[i]>>4)<<8) | ((sg[i]>>4)<<4) | (sb[i]>>4);
+      var bk = buckets.get(key);
+      if(!bk){ bk = {count:0, r:0, g:0, b:0}; buckets.set(key, bk); }
+      bk.count++; bk.r+=sr[i]; bk.g+=sg[i]; bk.b+=sb[i];
+    }
+    var bucketList = Array.from(buckets.values());
+    bucketList.forEach(function(bk){ bk.r/=bk.count; bk.g/=bk.count; bk.b/=bk.count; bk.lab=rgbToLab(bk.r,bk.g,bk.b); });
+    bucketList.sort(function(a,b){ return b.count-a.count; });
+
+    var k = Math.min(4, bucketList.length);
+    var centers = [bucketList[0]];
+    while(centers.length < k){
+      var best=null, bestScore=-1;
+      for(var j=0;j<bucketList.length;j++){
+        var cand = bucketList[j];
+        var minD = Infinity;
+        for(var c=0;c<centers.length;c++){
+          var dL=cand.lab[0]-centers[c].lab[0], dA=cand.lab[1]-centers[c].lab[1], dB=cand.lab[2]-centers[c].lab[2];
+          var d = dL*dL+dA*dA+dB*dB;
+          if(d<minD) minD=d;
+        }
+        var score = Math.sqrt(cand.count) * minD;
+        if(score>bestScore){ bestScore=score; best=cand; }
+      }
+      if(!best || bestScore<=0) break;
+      centers.push(best);
+    }
+    k = centers.length;
+
+    // k-means: assign in Lab space, centers are mean RGB of members.
+    var centerRGB = centers.map(function(c){ return [c.r,c.g,c.b]; });
+    var assign = new Int16Array(n);
+    var counts = new Array(k).fill(0);
+    for(var iter=0; iter<40; iter++){
+      var centerLab = centerRGB.map(function(c){ return rgbToLab(c[0],c[1],c[2]); });
+      var sums = centerRGB.map(function(){ return [0,0,0,0]; });
+      for(var i2=0;i2<n;i2++){
+        var bestK=0, bestD=Infinity;
+        for(var c2=0;c2<k;c2++){
+          var dl=L[i2]-centerLab[c2][0], da=A[i2]-centerLab[c2][1], db=Bv[i2]-centerLab[c2][2];
+          var dd=dl*dl+da*da+db*db;
+          if(dd<bestD){ bestD=dd; bestK=c2; }
+        }
+        assign[i2]=bestK;
+        var s=sums[bestK];
+        s[0]+=sr[i2]; s[1]+=sg[i2]; s[2]+=sb[i2]; s[3]++;
+      }
+      var moved=0;
+      for(var c3=0;c3<k;c3++){
+        counts[c3]=sums[c3][3];
+        if(sums[c3][3]>0){
+          var nr=sums[c3][0]/sums[c3][3], ng=sums[c3][1]/sums[c3][3], nb=sums[c3][2]/sums[c3][3];
+          moved += Math.abs(nr-centerRGB[c3][0])+Math.abs(ng-centerRGB[c3][1])+Math.abs(nb-centerRGB[c3][2]);
+          centerRGB[c3]=[nr,ng,nb];
+        }
+      }
+      if(moved < 0.5) break;
+    }
+
+    var palette = centerRGB.map(function(c,i){
+      return { r:c[0], g:c[1], b:c[2], hex:toHex(c[0],c[1],c[2]), pct: counts[i]/n*100 };
+    }).filter(function(c){ return c.pct > 0; });
+    palette.sort(function(a,b){ return b.pct-a.pct; });
+
+    // Round to one decimal, nudging the largest so the total is 100.0.
+    var rounded = palette.map(function(c){ return Math.round(c.pct*10)/10; });
+    var diff = Math.round((100 - rounded.reduce(function(a,b){return a+b;},0))*10)/10;
+    if(rounded.length) rounded[0] = Math.round((rounded[0]+diff)*10)/10;
+    palette.forEach(function(c,i){ c.pct = rounded[i]; });
+    return palette;
+  }
+
+  /* ---------------- render result ---------------- */
+  function render(palette){
+    currentPalette = palette;
+    swatchesEl.innerHTML = "";
+    swatchesEl.style.gridTemplateColumns = "repeat(" + palette.length + ", 1fr)";
+    palette.forEach(function(c){
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "swatch";
+      btn.setAttribute("aria-label", "複製色碼 " + c.hex + "，占比 " + c.pct.toFixed(1) + "%");
+      btn.innerHTML =
+        '<span class="chip" style="background:' + c.hex + '"></span>' +
+        '<span class="hex">' + c.hex + '</span>' +
+        '<span class="pct">' + c.pct.toFixed(1) + '%</span>';
+      btn.addEventListener("click", function(){ copyHex(c.hex); });
+      swatchesEl.appendChild(btn);
+    });
+    paletteNote.textContent = palette.length < 4
+      ? "這張照片本身只有 " + palette.length + " 個主要色調，占比合計 100%。點任一色碼可以複製。"
+      : "占比是每個色調所涵蓋的像素比例，四色合計 100%。點任一色碼可以複製。";
+
+    // Tint the page background very lightly with the dominant color.
+    var d = palette[0];
+    var dark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+    var mix = dark ? 0.16 : 0.10;
+    var base = dark ? [19,21,20] : [233,234,231];
+    var tint = base.map(function(v,i){
+      var src = [d.r,d.g,d.b][i];
+      return Math.round(v*(1-mix) + src*mix);
+    });
+    document.body.style.setProperty("--bg-tint", "rgb(" + tint.join(",") + ")");
+  }
+
+  /* The photo used to be capped by max-width/max-height inside a
+     full-width card, which left the palette wider than the photo for
+     portrait shots. Apply that same fit to the whole card instead,
+     so photo and palette always share one width. */
+  function syncCardWidth(){
+    if(!currentImg || result.hidden) return;
+    var avail = result.clientWidth;
+    var W = currentImg.naturalWidth, H = currentImg.naturalHeight;
+    if(!avail || !W || !H) return;
+    var scale = Math.min(1, avail / W, (window.innerHeight * 0.68) / H);
+    result.style.setProperty("--card-w", Math.max(1, Math.round(W * scale)) + "px");
+  }
+  window.addEventListener("resize", syncCardWidth);
+
+  function copyHex(hex){
+    function done(){ showToast("已複製 " + hex); }
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(hex).then(done, function(){ fallback(); });
+    } else fallback();
+    function fallback(){
+      var ta = document.createElement("textarea");
+      ta.value = hex; ta.style.position="fixed"; ta.style.opacity="0";
+      document.body.appendChild(ta); ta.select();
+      try{ document.execCommand("copy"); done(); }
+      catch(e){ showToast(hex); }
+      document.body.removeChild(ta);
+    }
+  }
+
+  /* ---------------- file intake ---------------- */
+  function handleFile(file){
+    if(busy || !file) return;
+    if(file.type && file.type.indexOf("image/") !== 0){
+      setStatus("這不是圖片檔案，請選擇一張照片（JPG、PNG、WebP 等）。", true);
+      return;
+    }
+    busy = true;
+    setStatus('<span class="spinner"></span>分析中…');
+    var url = URL.createObjectURL(file);
+    var img = new Image();
+    img.onload = function(){
+      // Let the spinner paint before the synchronous analysis runs.
+      setTimeout(function(){
+        try{
+          var palette = analyze(img);
+          if(currentUrl) URL.revokeObjectURL(currentUrl);
+          currentUrl = url;
+          currentImg = img;
+          photo.src = url;
+          render(palette);
+          dropzone.hidden = true;
+          result.hidden = false;
+          syncCardWidth();
+          setStatus("");
+        }catch(err){
+          URL.revokeObjectURL(url);
+          setStatus("分析這張照片時出了問題，請換一張試試。", true);
+        }
+        busy = false;
+      }, 30);
+    };
+    img.onerror = function(){
+      URL.revokeObjectURL(url);
+      busy = false;
+      setStatus("讀不到這張照片。有些瀏覽器不支援 HEIC 格式，可以先轉成 JPG 或 PNG 再試。", true);
+    };
+    img.src = url;
+  }
+
+  fileInput.addEventListener("change", function(){
+    if(fileInput.files && fileInput.files[0]) handleFile(fileInput.files[0]);
+    fileInput.value = "";
+  });
+  document.getElementById("pickBtn").addEventListener("click", function(e){
+    e.stopPropagation();
+    fileInput.click();
+  });
+  dropzone.addEventListener("click", function(){ fileInput.click(); });
+  document.getElementById("againBtn").addEventListener("click", function(){ fileInput.click(); });
+
+  ["dragenter","dragover"].forEach(function(ev){
+    document.addEventListener(ev, function(e){
+      e.preventDefault();
+      if(!dropzone.hidden) dropzone.classList.add("dragging");
+    });
+  });
+  ["dragleave","drop"].forEach(function(ev){
+    document.addEventListener(ev, function(e){
+      e.preventDefault();
+      dropzone.classList.remove("dragging");
+    });
+  });
+  document.addEventListener("drop", function(e){
+    var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if(f) handleFile(f);
+  });
+  document.addEventListener("paste", function(e){
+    var items = e.clipboardData && e.clipboardData.items;
+    if(!items) return;
+    for(var i=0;i<items.length;i++){
+      if(items[i].type.indexOf("image/") === 0){
+        var f = items[i].getAsFile();
+        if(f){ handleFile(f); break; }
+      }
+    }
+  });
+
+  /* ---------------- export: photo at native resolution + palette strip ---------------- */
+  downloadBtn.addEventListener("click", function(){
+    if(!currentImg || !currentPalette || busy) return;
+    busy = true;
+    downloadBtn.disabled = true;
+    setStatus('<span class="spinner"></span>產生原畫質色卡中…');
+    setTimeout(function(){
+      try{
+        var blobReady = function(blob){
+          busy = false;
+          downloadBtn.disabled = false;
+          if(!blob){
+            setStatus("產生檔案失敗，照片可能太大了，請換一張較小的照片試試。", true);
+            return;
+          }
+          var a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+          a.download = "photo-color-palette.png";
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(function(){ URL.revokeObjectURL(a.href); }, 4000);
+          setStatus("");
+          showToast("已下載色卡");
+        };
+
+        var W = currentImg.naturalWidth, H = currentImg.naturalHeight;
+        var stripH = Math.round(Math.max(120, Math.min(W*0.22, Math.max(H*0.20, W*0.12))));
+        var canvas = document.createElement("canvas");
+        canvas.width = W;
+        canvas.height = H + stripH;
+        var ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#fbfbfa";
+        ctx.fillRect(0,0,W,H+stripH);
+        ctx.drawImage(currentImg, 0, 0, W, H);   // untouched pixels, native size
+
+        var pad = Math.round(W*0.035);
+        var innerW = W - pad*2;
+
+        // four columns: chip, hex, % (the % is written out, no bar)
+        var colW = innerW / currentPalette.length;
+        var chip = Math.round(Math.min(colW*0.22, stripH*0.20));
+        var hexSize = Math.round(Math.min(colW*0.155, stripH*0.17));
+        hexSize = Math.max(6, hexSize);
+        var pctSize = Math.round(hexSize*0.82);
+        var topY = H + Math.round(stripH*0.20);
+        var fontStack = '"PingFang TC","Microsoft JhengHei","Noto Sans TC",system-ui,sans-serif';
+        currentPalette.forEach(function(c,i){
+          var cx = pad + colW*i + Math.round(colW*0.06);
+          ctx.fillStyle = c.hex;
+          roundRect(ctx, cx, topY, chip, chip, Math.round(chip*0.28));
+          ctx.fill();
+          ctx.strokeStyle = "rgba(25,27,26,.16)";
+          ctx.lineWidth = Math.max(1, Math.round(W*0.0006));
+          ctx.stroke();
+
+          ctx.fillStyle = "#191b1a";
+          ctx.font = "700 " + hexSize + "px ui-monospace, Menlo, Consolas, monospace";
+          ctx.textBaseline = "top";
+          ctx.fillText(c.hex, cx, topY + chip + Math.round(stripH*0.055));
+
+          ctx.fillStyle = "#666c69";
+          ctx.font = "400 " + pctSize + "px " + fontStack;
+          ctx.fillText(c.pct.toFixed(1) + "%", cx, topY + chip + Math.round(stripH*0.055) + Math.round(hexSize*1.35));
+        });
+
+        if(canvas.toBlob){
+          canvas.toBlob(blobReady, "image/png");
+        }else{
+          blobReady(null);
+        }
+      }catch(err){
+        busy = false;
+        downloadBtn.disabled = false;
+        setStatus("產生檔案失敗，照片可能太大了，請換一張較小的照片試試。", true);
+      }
+    }, 30);
+  });
+
+  function roundRect(ctx,x,y,w,h,r){
+    r = Math.min(r, w/2, h/2);
+    ctx.beginPath();
+    ctx.moveTo(x+r,y);
+    ctx.arcTo(x+w,y,x+w,y+h,r);
+    ctx.arcTo(x+w,y+h,x,y+h,r);
+    ctx.arcTo(x,y+h,x,y,r);
+    ctx.arcTo(x,y,x+w,y,r);
+    ctx.closePath();
+  }
+})();
+</script>
+</body>
+</html>
